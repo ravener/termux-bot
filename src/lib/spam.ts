@@ -13,6 +13,7 @@ const DUPLICATE_WINDOW_MS = 60 * 1000;
 interface Entry {
     timestamp: number;
     channelId: Snowflake;
+    messageId: Snowflake;
     text: string;
 }
 
@@ -37,17 +38,16 @@ function errorMessage(error: unknown) {
 }
 
 function record(key: Snowflake, message: Message<true>, now: number) {
-    const entry: Entry = {
-        timestamp: now,
-        channelId: message.channelId,
-        text: normalize(message.content).slice(0, 100),
-    };
     const recent = (history.get(key) ?? []).filter((e) => now - e.timestamp <= DUPLICATE_WINDOW_MS);
-    recent.push(entry);
+    const edited = recent.find((e) => e.messageId === message.id);
+    const entry: Entry = edited ?? { timestamp: now, channelId: message.channelId, messageId: message.id, text: '' };
+    entry.text = normalize(message.content).slice(0, 100);
+    if (!edited) recent.push(entry);
     history.set(key, recent.slice(-10));
 
     const similar = entry.text.length < 4 ? [] : recent.filter((e) => similarity(e.text, entry.text) >= 0.85);
     if (new Set(similar.map((e) => e.channelId)).size >= 3) return similar;
+    if (edited) return null;
 
     const burst = [entry];
     for (let i = recent.length - 2; i >= 0; i--) {
